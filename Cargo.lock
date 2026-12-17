@@ -885,6 +885,7 @@ dependencies = [
  "concord-ffi",
  "concord-platform",
  "concord-rpc",
+ "libc",
  "log",
  "serde_json",
  "tokio",

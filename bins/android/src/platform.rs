@@ -88,7 +88,7 @@ impl<C: PlatformHost> Platform for AndroidPlatform<C> {
                 let uid = procfs_uid(key.network, key.src)?;
                 Some(ProcessInfo {
                     uid: Some(uid),
-                    name: worker.packages.get(&uid).cloned().unwrap_or_default(),
+                    name: worker.package(uid).unwrap_or_default(),
                     path: String::new(),
                 })
             })
