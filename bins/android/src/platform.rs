@@ -70,6 +70,10 @@ impl<C: PlatformHost> AndroidPlatform<C> {
 #[async_trait]
 impl<C: PlatformHost> Platform for AndroidPlatform<C> {
     fn protect(&self, socket: RawSocket) -> bool {
+        #[cfg(target_os = "android")]
+        if let Some(worker) = crate::worker::WORKER.get() {
+            return i32::try_from(socket.0).is_ok_and(|fd| worker.protect(fd));
+        }
         let Some(host) = self.host.load_full() else {
             return false;
         };
@@ -77,6 +81,21 @@ impl<C: PlatformHost> Platform for AndroidPlatform<C> {
     }
 
     async fn find_owner(&self, flow: &FlowKey) -> Option<ProcessInfo> {
+        #[cfg(target_os = "android")]
+        if let Some(worker) = crate::worker::WORKER.get() {
+            let key = *flow;
+            return tokio::task::spawn_blocking(move || {
+                let uid = procfs_uid(key.network, key.src)?;
+                Some(ProcessInfo {
+                    uid: Some(uid),
+                    name: worker.packages.get(&uid).cloned().unwrap_or_default(),
+                    path: String::new(),
+                })
+            })
+            .await
+            .ok()
+            .flatten();
+        }
         let host = self.host.load_full()?;
         let flow = *flow;
         let procfs = (self.sdk_version() < PROCFS_FROM_SDK).then_some(self.procfs);

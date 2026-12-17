@@ -24,6 +24,14 @@ pub unsafe extern "C" fn concord_init_dart_api(data: *const c_void) -> i32 {
 /// the core is not up or the Dart API was not initialised.
 #[unsafe(no_mangle)]
 pub extern "C" fn concord_open(port: i64) -> u64 {
+    #[cfg(target_os = "android")]
+    if let Some(client) = crate::remote::client() {
+        return if dart::is_initialized() {
+            client.open(Box::new(DartPort(port))).unwrap_or(0)
+        } else {
+            0
+        };
+    }
     guarded(|| match hub() {
         Some(hub) if dart::is_initialized() => hub.open(Box::new(DartPort(port))),
         _ => 0,
@@ -44,6 +52,10 @@ pub unsafe extern "C" fn concord_open_callback(
     release: Option<Release>,
 ) -> u64 {
     let receiver = Box::new(Callback::new(deliver, context, release));
+    #[cfg(target_os = "android")]
+    if let Some(client) = crate::remote::client() {
+        return client.open(receiver).unwrap_or(0);
+    }
     guarded(move || hub().map_or(0, |hub| hub.open(receiver)))
 }
 
@@ -64,11 +76,19 @@ pub unsafe extern "C" fn concord_send(session: u64, data: *const u8, len: usize)
         // SAFETY: `data` is non-null, `len <= isize::MAX`, and the caller guarantees `len` readable bytes.
         unsafe { std::slice::from_raw_parts(data, len) }
     };
+    #[cfg(target_os = "android")]
+    if let Some(client) = crate::remote::client() {
+        return i32::from(client.send(session, message));
+    }
     guarded(move || i32::from(hub().is_some_and(|hub| hub.send(session, message))))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn concord_close(session: u64) {
+    #[cfg(target_os = "android")]
+    if let Some(client) = crate::remote::client() {
+        return client.close(session);
+    }
     guarded(|| {
         if let Some(hub) = hub() {
             hub.close(session);
@@ -88,5 +108,9 @@ pub extern "C" fn concord_adopt_fd(fd: i32) -> u64 {
     }
     // SAFETY: `fd >= 0`, the host passes the descriptor on, and nothing else closes it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    #[cfg(target_os = "android")]
+    if let Some(client) = crate::remote::client() {
+        return client.adopt(fd);
+    }
     guarded(move || hub().map_or(0, |hub| hub.adopt_fd(fd)))
 }

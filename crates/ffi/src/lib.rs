@@ -12,6 +12,8 @@ mod abi;
 mod callback;
 mod dart;
 mod hub;
+#[cfg(target_os = "android")]
+pub mod remote;
 
 #[cfg(unix)]
 pub use abi::concord_adopt_fd;

@@ -50,6 +50,8 @@ impl Engine {
         applied: &Applied,
         runtime: &Arc<concord_tunnel::Runtime>,
     ) {
+        #[cfg(target_os = "android")]
+        self.tun.lock().await.update_dns(runtime);
         let mut server = self.dns_server.lock().await;
         let (address, mark) = (applied.dns_listen.as_str(), applied.dns_listen_mark);
         if let Some(running) = server.as_ref() {

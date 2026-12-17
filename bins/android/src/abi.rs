@@ -111,6 +111,27 @@ pub unsafe extern "C" fn concord_start(
     on_thread_start: Option<unsafe extern "C" fn(context: *mut c_void)>,
     context: *mut c_void,
 ) -> i32 {
+    #[cfg(target_os = "android")]
+    if on_thread_start.is_some() {
+        use std::os::fd::FromRawFd;
+        if concord_ffi::remote::client().is_some() {
+            return 0;
+        }
+        if let Some(fd) = std::env::var("FLCLASH_CORE_FD")
+            .ok()
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|fd| *fd >= 3)
+        {
+            // SAFETY: the Android loader detaches this private socket exactly
+            // once before JNI_OnLoad, then removes the environment entry.
+            let socket = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+            return if concord_ffi::remote::connect(socket).is_ok() {
+                0
+            } else {
+                -1
+            };
+        }
+    }
     let hook = on_thread_start.map(|hook| {
         let context = Context(context);
         // SAFETY: forwarded from this function's contract.
@@ -164,6 +185,12 @@ pub unsafe extern "C" fn concord_set_platform_host(host: *const ConcordPlatformH
             release: host.release,
         }))
     });
+    #[cfg(target_os = "android")]
+    if let Some(client) = concord_ffi::remote::client() {
+        let callback =
+            host.map(|h| Box::new(move |fd| h.protect(fd)) as Box<dyn Fn(i32) -> bool + Send>);
+        return if client.host(callback).is_ok() { 0 } else { -1 };
+    }
     let set = catch_unwind(AssertUnwindSafe(move || match CORE.get() {
         Some(Some(core)) => {
             core.set_platform_host(host);
