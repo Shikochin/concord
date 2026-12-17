@@ -1280,6 +1280,7 @@ each row's value to the code.
 | `group::outbounds::TIMER_TICK` | 1 ms | C | Tokio 1.54.1 `sleep` "operates at millisecond granularity" (`src/time/sleep.rs:14`, `:72`): a timer shorter than its tick fires on the next one. The background refresher waits at least this long for a smart group's next change, so a change computed as due now is looked at after it has happened rather than spun on. |
 | `group::provider::HTTP_TIMEOUT` | 20 s | B | mihomo fetches proxy providers with DefaultHttpTimeout = 20 s (`component/resource/vehicle.go:20`, used at `adapter/provider/parser.go:94`); Concord 20 s matches. |
 | `group::provider::SUBSCRIPTION_INFO_LIMIT` | 4096 | B | Analogue: Go 1.27.3 `net/http/internal/chunked.go:19` `maxLineLength = 4096` (and `engine::resources::fetch::FAILED_BODY_NOTE = 4096`); bounds reading the single-line `.subscription-info` sidecar file. |
+| `ffi::remote::TIMEOUT` | 3 s | B | Analogue for a stalled worker control exchange waiting for a descriptor or its acknowledgement (`crates/ffi/src/remote.rs:143-151,215-219`). The mihomo stream-open watchdog allows 3 s for a peer response (`transport/anytls/session/session.go:148`). The local socket applies that interval separately to reads and writes. |
 | `group::shared::LOOP_REPORT_INTERVAL` | 3 s | O | The dialer-loop event exists for the host banner, which the FlClash host throttles to one per 3 s, firing on the leading edge (FlClash `rs` `lib/manager/core_manager.dart:401-411`, `lib/common/function.dart:84-106`). A window up to 3 s drops only events the host would drop; a longer one would hide a banner. Change it with the host constant. |
 | `group::smart::DEFAULT_HALF_LIFE` | 300 s | C | The evidence on a node decays with the group's check interval; a group without one (it only uses providers, whose schedule is theirs) takes the interval Concord's loader gives a group that has proxies and none, 300 s (`crates/config/src/profile.rs::DEFAULT_GROUP_INTERVAL`). |
 | `group::smart::EJECT_BASE` | 30 s | A | gRFC A50 outlier detection (`https://github.com/grpc/proposal/blob/master/A50-xds-outlier-detection.md`) and Envoy `api/envoy/config/cluster/v3/outlier_detection.proto` `base_ejection_time`: a node is ejected for this long times the number of ejections so far. |
@@ -1864,6 +1865,10 @@ tunables. `module::*` covers every constant in that module and its submodules th
 
 | Item or module | Spec |
 |---|---|
+| `ffi::remote::OPEN` | Android worker descriptor command 1 to open a session (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::ADOPT` | Android worker descriptor command 2 to adopt a descriptor (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::PROTECT` | Android worker descriptor command 3 to install the socket protection channel (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::CLEAR` | Android worker descriptor command 4 to clear the protection channel (`crates/ffi/src/remote.rs:226-264`). |
 | `dns::lru::*` | ARC algorithm list tag (ghost list B1 of Megiddo-Modha ARC), an index not a tunable; ARC algorithm list tag (ghost list B2), an index not a tunable; Sentinel index (usize::MAX) for an absent linked-list node, not a tunable; ARC algorithm list tag (recency list T1), an index not a tunable; ARC algorithm list tag (frequency list T2), an index not a tunable |
 | `tunnel::usage::SLOT_SECONDS` | 900 s, the slot of `usage.take` entries on Concord's host wire format: UTC offsets in the IANA time zone database are whole multiples of 15 minutes (`zone1970.tab`, as `Asia/Kathmandu` +05:45), so a host regroups slots into any local hour or day |
 | `tunnel::smart::TLS_RECORD` | TLS record content type handshake = 22 (RFC 8446 §5.1, RFC 5246 §6.2.1), the first byte a TLS client sends |
