@@ -134,10 +134,10 @@ fn serve_daemon(listener: UnixListener, owner: u32) -> i32 {
         let result = (|| -> io::Result<()> {
             socket.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
             let ready = if worker.root.load(Ordering::Acquire) {
-            b"R"
-        } else {
-            b"I"
-        };
+                b"R"
+            } else {
+                b"I"
+            };
             socket.write_all(ready)?;
             let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
             socket.set_read_timeout(None)?;
