@@ -4,41 +4,60 @@ use arc_swap::ArcSwapOption;
 use concord_ffi::remote::{self, Protect};
 use std::collections::HashMap;
 use std::io::{self, Write};
-use std::os::fd::{FromRawFd, RawFd};
-use std::os::unix::net::UnixStream;
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::OnceLock;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct Worker {
-    pub packages: HashMap<u32, String>,
+    packages: RwLock<HashMap<u32, String>>,
     protect: ArcSwapOption<Protect>,
     root: AtomicBool,
 }
 pub static WORKER: OnceLock<Worker> = OnceLock::new();
 impl Worker {
+    fn root() -> Self {
+        Self {
+            packages: RwLock::new(HashMap::new()),
+            protect: ArcSwapOption::empty(),
+            root: AtomicBool::new(true),
+        }
+    }
+
     pub fn protect(&self, fd: RawFd) -> bool {
         self.root.load(Ordering::Acquire)
             || self.protect.load().as_ref().is_some_and(|p| p.call(fd))
     }
+
+    pub fn package(&self, uid: u32) -> Option<String> {
+        let packages = self.packages.read().ok()?;
+        packages.get(&uid).cloned()
+    }
+
+    fn replace_packages(&self, next: HashMap<u32, String>) {
+        let mut packages = self.packages.write().unwrap_or_else(|e| e.into_inner());
+        *packages = next;
+    }
 }
 
-fn run(mut socket: UnixStream) -> io::Result<()> {
-    socket.write_all(b"R")?;
-    let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
-    let packages = String::from_utf8_lossy(&body)
+fn parse_packages(body: &[u8]) -> HashMap<u32, String> {
+    String::from_utf8_lossy(body)
         .lines()
         .filter_map(|line| {
             let (uid, pkg) = line.split_once(' ')?;
             Some((uid.parse::<u32>().ok()?, pkg.to_string()))
         })
-        .collect();
-    WORKER
-        .set(Worker {
-            packages,
-            protect: ArcSwapOption::empty(),
-            root: AtomicBool::new(false),
-        })
-        .map_err(|_| io::ErrorKind::AlreadyExists)?;
+        .collect()
+}
+
+fn run(mut socket: UnixStream) -> io::Result<()> {
+    socket.write_all(b"R")?;
+    let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
+    let packages = parse_packages(&body);
+    let worker = WORKER.get_or_init(|| Worker::root());
+    worker.replace_packages(packages);
+    worker.root.store(false, Ordering::Release);
     let worker = WORKER.get().ok_or(io::ErrorKind::NotConnected)?;
     remote::serve(
         socket,
@@ -64,4 +83,67 @@ pub unsafe extern "C" fn concord_worker(fd: RawFd) -> i32 {
             -1
         }
     }
+}
+
+#[cfg(target_os = "android")]
+fn peer_uid(socket: &UnixStream) -> io::Result<u32> {
+    let (credentials, result) = unsafe {
+        // SAFETY: getsockopt initializes one ucred in a zeroed buffer of that exact size.
+        let mut credentials: libc::ucred = std::mem::zeroed();
+        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let result = libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut credentials).cast(),
+            &mut length,
+        );
+        (credentials, result)
+    };
+    if result == 0 {
+        Ok(credentials.uid)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// # Safety: the native launcher transfers a bound, root-owned listener.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn concord_daemon(listen_fd: RawFd, owner: u32) -> i32 {
+    // SAFETY: the native launcher transfers one bound root listener and this runs once.
+    let listener = unsafe { UnixListener::from_raw_fd(listen_fd) };
+    serve_daemon(listener, owner)
+}
+
+#[cfg(target_os = "android")]
+fn serve_daemon(listener: UnixListener, owner: u32) -> i32 {
+    let worker = WORKER.get_or_init(Worker::root);
+    // SAFETY: no JVM or thread callback runs in this process.
+    if unsafe { crate::concord_start(None, std::ptr::null_mut()) } != 0 {
+        return -1;
+    }
+    for incoming in listener.incoming() {
+        let Ok(mut socket) = incoming else { continue };
+        if peer_uid(&socket).ok() != Some(owner) {
+            continue;
+        }
+        let result = (|| -> io::Result<()> {
+            socket.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
+            socket.write_all(b"R")?;
+            let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
+            socket.set_read_timeout(None)?;
+            worker.replace_packages(parse_packages(&body));
+            worker.root.store(true, Ordering::Release);
+            remote::serve(
+                socket,
+                |host| worker.protect.store(host.map(std::sync::Arc::new)),
+                |root| worker.root.store(root, Ordering::Release),
+            )
+        })();
+        if let Err(err) = result {
+            crate::logcat::error(&format!("root daemon client: {err}"));
+        }
+    }
+    0
 }

@@ -30,6 +30,9 @@ tracing = { workspace = true, features = ["release_max_level_debug"] }
 log = { workspace = true, features = ["release_max_level_debug"] }
 tracing-subscriber = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 serde_json = { workspace = true }
 
