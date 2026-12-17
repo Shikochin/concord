@@ -423,6 +423,15 @@ impl ListenerRuntime {
         })
     }
 
+    fn transparent_for(&self, required: bool) -> io::Result<Option<Arc<dyn Transparent>>> {
+        if !required {
+            return Ok(None);
+        }
+        self.transparent.clone().map(Some).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::Unsupported, "not supported on this platform")
+        })
+    }
+
     fn start(
         &self,
         want: &Want,
@@ -431,13 +440,7 @@ impl ListenerRuntime {
         snapshot: &Arc<Snapshot>,
     ) -> io::Result<Port> {
         let PortKey { bind, sockets } = key;
-        let transparent = if sockets.needs_transparent() {
-            Some(self.transparent.clone().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::Unsupported, "not supported on this platform")
-            })?)
-        } else {
-            None
-        };
+        let transparent = self.transparent_for(sockets.needs_transparent())?;
         let tcp = match sockets.tcp {
             Tcp::None => None,
             Tcp::TProxy => Some(bind_tcp(&bind, transparent.as_deref())?),

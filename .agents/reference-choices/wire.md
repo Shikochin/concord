@@ -214,3 +214,7 @@ tunables. `module::*` covers every constant in that module and its submodules th
 | `proxy::server::shadowquic::crypto::*` | RFC 8446 §6 alerts decrypt_error = 51 and internal_error = 80; RFC 9001 §5.3 QUIC AEAD 12-byte IV and 16-byte tag; RFC 9000 §15 QUIC v1 = 0x00000001; RFC 9000 §18.2 transport parameter IDs (`0x00`, `0x0f`) |
 | `proxy::server::shadowquic::forwarder::MAX_DCID_LEN`, `proxy::server::shadowquic::forwarder::MIN_DCID_LEN`, `proxy::server::shadowquic::forwarder::MIN_QUIC_INITIAL_LEN`, `proxy::server::shadowquic::forwarder::QUIC_V1_BYTES` | RFC 9000 §7.2 / §17.2 Initial DCID 8..=20 bytes; RFC 9000 §14.1 minimum 1200-byte Initial datagram; RFC 9000 §15 QUIC v1 version bytes `[0, 0, 0, 1]` |
 | `platform::mem::process_memory_footprint::REV1_COUNT`, `platform::mem::process_memory_footprint::TASK_VM_INFO` | Apple `<mach/task_info.h>` `TASK_VM_INFO = 22` and `TASK_VM_INFO_REV1_COUNT` (`size_of::<TaskVmInfoRev1>() / size_of::<u32>()`, `sing` `v0.9.7` `common/memory/memory_darwin.go:40-46`) |
+| `ffi::remote::OPEN` | Android worker descriptor command 1 to open a session (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::ADOPT` | Android worker descriptor command 2 to adopt a descriptor (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::PROTECT` | Android worker descriptor command 3 to install the socket protection channel (`crates/ffi/src/remote.rs:226-264`). |
+| `ffi::remote::CLEAR` | Android worker descriptor command 4 to clear the protection channel (`crates/ffi/src/remote.rs:226-264`). |
