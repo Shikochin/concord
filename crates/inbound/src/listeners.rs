@@ -456,6 +456,9 @@ impl ListenerRuntime {
         {
             Some(transparent) => match bind_udp(local, Some(transparent.as_ref()), bind.mark) {
                 Ok(socket) => Some((transparent, socket)),
+                // Android installs UDP interception only after both sockets are ready.
+                #[cfg(target_os = "android")]
+                Err(err) if want.id == ListenerId::Default("android-root") => return Err(err),
                 // The port serves TCP whatever its UDP does, as mihomo's `redir-port` and
                 // `tproxy-port` (`listener/listener.go:238-241,435-438`).
                 Err(err) => {

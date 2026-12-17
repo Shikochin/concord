@@ -1150,6 +1150,7 @@ dependencies = [
  "concord-engine",
  "concord-platform",
  "concord-rpc",
+ "libc",
  "serde_json",
  "tempfile",
  "tokio",

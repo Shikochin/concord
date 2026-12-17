@@ -14,3 +14,6 @@ mod logcat;
 pub mod platform;
 
 pub use abi::{ConcordPlatformHost, concord_set_platform_host, concord_start};
+
+#[cfg(target_os = "android")]
+mod worker;

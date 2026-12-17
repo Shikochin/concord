@@ -12,6 +12,8 @@ use concord_tun::{
 };
 use tokio::task::JoinError;
 
+#[cfg(target_os = "android")]
+mod root;
 use super::Engine;
 use crate::apply::Applied;
 #[cfg(unix)]
@@ -61,12 +63,21 @@ impl DesiredTun {
 /// Every start registers its receipt before awaiting anything, and every close waits for it.
 #[derive(Default)]
 pub(crate) struct TunSlot {
+    #[cfg(target_os = "android")]
+    root: Option<root::Root>,
     owner: Weak<Engine>,
     runner: Option<TunRunner>,
     last: Option<Finished>,
 }
 
 impl TunSlot {
+    #[cfg(target_os = "android")]
+    pub(super) fn update_dns(&self, runtime: &Arc<concord_tunnel::Runtime>) {
+        if let Some(root) = &self.root {
+            root.dns.set_config(runtime.clone());
+        }
+    }
+
     pub(super) fn new(owner: Weak<Engine>) -> Self {
         Self {
             owner,
@@ -86,6 +97,10 @@ impl TunSlot {
     }
 
     pub(crate) async fn close(&mut self) {
+        #[cfg(target_os = "android")]
+        if let Some(root) = self.root.take() {
+            root.stop().await;
+        }
         if let Some(runner) = self.runner.take() {
             if let Some(owner) = self.owner.upgrade() {
                 owner.faults.set_tun(None);
@@ -234,6 +249,29 @@ impl Engine {
     ) -> Result<(), TunStartError> {
         let mut slot = self.tun.lock().await;
         slot.close().await;
+        // Android sends a private Unix socket for root mode and a character
+        // device for VpnService. Never hand a broker to the packet stack.
+        #[cfg(target_os = "android")]
+        let fd = {
+            use std::os::unix::fs::FileTypeExt;
+            let file = std::fs::File::from(fd);
+            let unavailable = |err: std::io::Error| TunStartError::Unavailable(err.to_string());
+            if file
+                .metadata()
+                .map_err(unavailable)?
+                .file_type()
+                .is_socket()
+            {
+                let ipv6 = tun.address.iter().any(|a| a.contains(':'));
+                slot.root = Some(
+                    root::Root::start(self, OwnedFd::from(file).into(), ipv6)
+                        .await
+                        .map_err(unavailable)?,
+                );
+                return Ok(());
+            }
+            OwnedFd::from(file)
+        };
         let (options, congestion) = vpn_options(&tun)?;
         let starting = self.begin_tun(
             &options,

@@ -151,3 +151,6 @@ pub trait Platform: Send + Sync + 'static {
     /// The host saw the network change: interfaces and routes read before are stale.
     fn network_changed(&self) {}
 }
+
+#[cfg(target_os = "android")]
+pub mod android_broker;

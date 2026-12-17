@@ -18,6 +18,9 @@ concord-rpc = { workspace = true }
 tokio = { workspace = true, features = ["sync", "rt"] }
 tracing = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 concord-engine = { workspace = true }
 concord-platform = { workspace = true }
