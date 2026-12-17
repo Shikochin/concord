@@ -123,6 +123,9 @@ fn serve_daemon(listener: UnixListener, owner: u32) -> i32 {
     if unsafe { crate::concord_start(None, std::ptr::null_mut()) } != 0 {
         return -1;
     }
+    // Keep the daemon between UI sessions only while it owns a transparent
+    // socket broker. ADOPT sets this for eBPF, CLEAR resets it on explicit stop.
+    worker.root.store(false, Ordering::Release);
     for incoming in listener.incoming() {
         let Ok(mut socket) = incoming else { continue };
         if peer_uid(&socket).ok() != Some(owner) {
@@ -130,17 +133,21 @@ fn serve_daemon(listener: UnixListener, owner: u32) -> i32 {
         }
         let result = (|| -> io::Result<()> {
             socket.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
-            socket.write_all(b"R")?;
+            let ready = if worker.root.load(Ordering::Acquire) { b"R" } else { b"I" };
+            socket.write_all(ready)?;
             let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
             socket.set_read_timeout(None)?;
             worker.replace_packages(parse_packages(&body));
-            worker.root.store(true, Ordering::Release);
             remote::serve(
                 socket,
                 |host| worker.protect.store(host.map(std::sync::Arc::new)),
                 |root| worker.root.store(root, Ordering::Release),
             )
         })();
+        worker.protect.store(None);
+        if !worker.root.load(Ordering::Acquire) {
+            break;
+        }
         if let Err(err) = result {
             crate::logcat::error(&format!("root daemon client: {err}"));
         }
