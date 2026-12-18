@@ -1943,6 +1943,8 @@ fn path_validation_and_migration_protect_app_limited_and_records() {
     let server_obs2 = Arc::new(Mutex::new(Observations::default()));
     let mut server_transport2 = TransportConfig::default();
     server_transport2
+        // Random packet-number gaps must not trigger loss before the delayed ACK.
+        .packet_threshold(u32::MAX)
         .max_idle_timeout(None)
         .mtu_discovery_config(None)
         .congestion_controller_factory(Arc::new(ObservingFactory {
