@@ -84,7 +84,7 @@ impl Root {
             .reconcile_with(
                 &spec,
                 vec![listener],
-                Arc::new(engine.shared.tunnel.clone()),
+                dns.root_handler(engine.shared.tunnel.clone()),
                 None,
                 engine.shared.proxy_tasks.tasks(),
             )

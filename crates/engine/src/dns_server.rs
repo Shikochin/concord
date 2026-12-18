@@ -15,11 +15,14 @@ use tokio::net::{TcpListener, UdpSocket};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+#[cfg(any(target_os = "android", test))]
+mod root;
+
 const FIRST_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const STREAM_IDLE: Duration = Duration::from_secs(8);
 const STREAM_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_TCP_QUERIES: usize = 128;
-const MAX_DATAGRAM: usize = 512;
+const MAX_DATAGRAM: usize = u16::MAX as usize;
 
 fn admission_quota() -> Arc<Quota> {
     // Matches `FdPressure`'s 3/4 RLIMIT_NOFILE ceiling on Unix; `None` on Windows
@@ -41,6 +44,8 @@ pub(crate) struct DnsServer {
     config: Arc<ArcSwap<Runtime>>,
     stop: CancellationToken,
     serving: TaskTracker,
+    #[cfg(any(target_os = "android", test))]
+    tasks: Tasks,
 }
 
 impl Drop for DnsServer {
@@ -92,6 +97,8 @@ impl DnsServer {
             config,
             stop,
             serving,
+            #[cfg(any(target_os = "android", test))]
+            tasks,
         })
     }
 
@@ -142,15 +149,19 @@ async fn serve_udp_with_quota(
         let socket: Weak<UdpSocket> = Arc::downgrade(&socket);
         tasks.spawn(async move {
             let _permit = permit;
-            let answer = match admit(&query) {
-                Admission::Ignore => return,
-                Admission::Reply(reply) => Some(reply),
-                Admission::Accept => config.dns.handle_query_udp(&query, Initiator::App).await,
-            };
+            let answer = udp_answer(&config, &query).await;
             if let (Some(answer), Some(socket)) = (answer, socket.upgrade()) {
                 let _ = socket.send_to(&answer, peer).await;
             }
         });
+    }
+}
+
+async fn udp_answer(config: &Runtime, query: &[u8]) -> Option<Vec<u8>> {
+    match admit(query) {
+        Admission::Ignore => None,
+        Admission::Reply(reply) => Some(reply),
+        Admission::Accept => config.dns.handle_query_udp(query, Initiator::App).await,
     }
 }
 
@@ -354,6 +365,123 @@ mod tests {
         let mut out = (body.len() as u16).to_be_bytes().to_vec();
         out.extend_from_slice(body);
         out
+    }
+
+    #[tokio::test]
+    #[expect(clippy::disallowed_methods, reason = "loopback IPv6 DNS client")]
+    async fn ipv6_udp_preserves_padded_edns_questions() {
+        let pressure = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (engine, config, _home) = test_runtime("rules:\n  - MATCH,DIRECT\n", pressure).await;
+        let tasks = Tasks::new(
+            TaskTracker::new(),
+            CancellationToken::new(),
+            tokio::runtime::Handle::current(),
+        );
+        let port = concord_test_support::port_to_bind_later();
+        let server = DnsServer::start(
+            &format!("[::1]:{port}"),
+            0,
+            config.load_full(),
+            &tasks,
+            Arc::default(),
+        )
+        .unwrap();
+        let client = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).await.unwrap();
+        let mut query = simple_query(7, "padded");
+        // NOTIMP echoes the question only when the entire OPT record decodes.
+        query[2] = 0x08;
+        query[11] = 1;
+        query.extend_from_slice(&[0, 0, 41, 4, 208, 0, 0, 0, 0, 2, 4, 0, 12, 2, 0]);
+        query.resize(query.len() + 512, 0);
+        client
+            .send_to(&query, (Ipv6Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let mut answer = [0; 512];
+        let (n, _) = tokio::time::timeout(Duration::from_secs(2), client.recv_from(&mut answer))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(n > 12);
+        assert_eq!(&answer[4..6], &[0, 1]);
+        server.stop().await;
+        engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn root_tproxy_answers_ipv6_dns_over_both_transports() {
+        use concord_common::{
+            Address, FlowMeta, InboundInfo, InboundKind, Network, UdpFlow, UdpPayload, UdpReply,
+        };
+        use std::task::{Context, Poll};
+
+        struct Capture(tokio::sync::mpsc::Sender<(Address, Vec<u8>)>);
+        impl UdpReply for Capture {
+            fn poll_write_back(
+                &self,
+                _: &mut Context<'_>,
+                data: &[u8],
+                from: &Address,
+            ) -> Poll<io::Result<()>> {
+                self.0.try_send((from.clone(), data.to_vec())).unwrap();
+                Poll::Ready(Ok(()))
+            }
+        }
+        let pressure = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (engine, config, _home) = test_runtime("rules:\n  - MATCH,DIRECT\n", pressure).await;
+        let server = DnsServer::start(
+            "127.0.0.1:0",
+            0,
+            config.load_full(),
+            &engine.own,
+            Arc::default(),
+        )
+        .unwrap();
+        let handler = server.root_handler(engine.shared.tunnel.clone());
+        let src = "[2001:db8::1]:40001".parse().unwrap();
+        let dst = Address::Socket("[2001:db8::2]:53".parse().unwrap());
+        let inbound = InboundInfo::new(InboundKind::TProxy);
+        let mut query = simple_query(17, "local");
+        query[2] = 0x08;
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let capture: Arc<dyn UdpReply> = Arc::new(Capture(tx));
+        handler.handle_udp(
+            UdpFlow {
+                inbound: &inbound,
+                src,
+                conn: 0,
+                dst: dst.clone(),
+                dscp: 0,
+            },
+            UdpPayload::Borrowed(&query),
+            &capture,
+        );
+        let (from, answer) = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(from, dst);
+        assert_eq!(&answer[..2], &[0, 17]);
+        assert_eq!(answer[3] & 15, 4);
+        let (mut client, peer) = tokio::io::duplex(512);
+        handler.handle_tcp(
+            FlowMeta {
+                network: Network::Tcp,
+                inbound,
+                src,
+                dst,
+                dscp: 0,
+            },
+            Box::new(peer),
+        );
+        client.write_all(&framed(&query)).await.unwrap();
+        let mut response = Vec::new();
+        read_tcp_frame_into(&mut client, Duration::from_secs(2), &mut response)
+            .await
+            .unwrap();
+        assert_eq!(response, answer);
+        server.stop().await;
+        engine.shutdown().await;
     }
 
     #[tokio::test]
