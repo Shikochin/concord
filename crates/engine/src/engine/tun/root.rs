@@ -69,6 +69,18 @@ impl Root {
             special: None,
             service: Service::TProxy { udp: true },
         };
+        let direct_dns = NamedListener {
+            id: ListenerId::Default("android-direct-dns"),
+            name: "Direct DNS".into(),
+            label: "Direct DNS".into(),
+            binds: vec![
+                SocketAddr::from((Ipv4Addr::LOCALHOST, 15772)),
+                SocketAddr::from((Ipv6Addr::LOCALHOST, 15772)),
+            ],
+            routing_mark: 0,
+            special: None,
+            service: Service::TProxy { udp: true },
+        };
         let spec = ListenSpec {
             allow_lan: true,
             ..Default::default()
@@ -83,7 +95,7 @@ impl Root {
         let errors = listeners
             .reconcile_with(
                 &spec,
-                vec![listener],
+                vec![listener, direct_dns],
                 dns.root_handler(engine.shared.tunnel.clone()),
                 None,
                 engine.shared.proxy_tasks.tasks(),

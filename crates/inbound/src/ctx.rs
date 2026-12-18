@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 
-use concord_common::addr::unmap;
 use concord_common::serve::InboundCx;
 pub(crate) use concord_common::serve::{HANDSHAKE_TIMEOUT, Peer};
 use concord_common::sync;
@@ -181,7 +180,12 @@ impl Client {
 }
 
 pub(crate) fn unmap_addr(addr: SocketAddr) -> SocketAddr {
-    SocketAddr::new(unmap(addr.ip()), addr.port())
+    match addr {
+        SocketAddr::V6(v6) if v6.ip().to_ipv4_mapped().is_some() => {
+            SocketAddr::new(addr.ip().to_canonical(), addr.port())
+        }
+        _ => addr,
+    }
 }
 
 impl ListenCtx {

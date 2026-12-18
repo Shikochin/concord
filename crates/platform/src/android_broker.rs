@@ -23,12 +23,17 @@ impl Broker {
             .0
             .lock()
             .map_err(|_| io::Error::other("broker poisoned"))?;
-        let mut request = [0u8; 18];
+        let mut request = [0u8; 22];
         if let Some(addr) = bind {
             request[..2].copy_from_slice(&addr.port().to_be_bytes());
             match addr.ip() {
                 IpAddr::V4(ip) => request[2..6].copy_from_slice(&ip.octets()),
-                IpAddr::V6(ip) => request[2..].copy_from_slice(&ip.octets()),
+                IpAddr::V6(ip) => {
+                    request[2..18].copy_from_slice(&ip.octets());
+                    if let SocketAddr::V6(v6) = addr {
+                        request[18..].copy_from_slice(&v6.scope_id().to_ne_bytes());
+                    }
+                }
             }
         }
         let mut iov = libc::iovec {

@@ -291,7 +291,7 @@ impl Resolver {
         }
         let en = &self.enhancer;
         let mut strip_hints = false;
-        if en.mode == DnsMode::FakeIp {
+        if en.mode == DnsMode::FakeIp && initiator != Initiator::Direct {
             if en
                 .skipper
                 .as_ref()

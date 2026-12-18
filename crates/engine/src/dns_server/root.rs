@@ -1,7 +1,9 @@
-use super::{DnsServer, admission_quota, serve_stream, udp_answer};
+use super::{DnsServer, admission_quota, serve_stream_for, udp_answer};
 use arc_swap::ArcSwap;
 use concord_common::quota::Quota;
-use concord_common::{BoxStream, FlowHandler, FlowMeta, Tasks, UdpFlow, UdpPayload, UdpReply};
+use concord_common::{
+    BoxStream, FlowHandler, FlowMeta, Initiator, Tasks, UdpFlow, UdpPayload, UdpReply,
+};
 use concord_tunnel::{Runtime, Tunnel};
 use std::sync::Arc;
 
@@ -24,6 +26,14 @@ impl DnsServer {
     }
 }
 
+fn source(name: &str) -> Initiator {
+    if name == "Direct DNS" {
+        Initiator::Direct
+    } else {
+        Initiator::App
+    }
+}
+
 impl FlowHandler for RootFlows {
     fn handle_tcp(&self, meta: FlowMeta, stream: BoxStream) {
         if meta.dst.port() != 53 {
@@ -32,10 +42,11 @@ impl FlowHandler for RootFlows {
         let Some(permit) = self.quota.try_acquire_owned(1) else {
             return;
         };
+        let initiator = source(&meta.inbound.name);
         let config = self.config.clone();
         self.tasks.spawn(async move {
             let _permit = permit;
-            let _ = serve_stream(stream, &config).await;
+            let _ = serve_stream_for(stream, &config, initiator).await;
         });
     }
 
@@ -49,10 +60,11 @@ impl FlowHandler for RootFlows {
         let config = self.config.load_full();
         let query = payload.into_packet();
         let reply = reply.clone();
+        let initiator = source(&flow.inbound.name);
         let dst = flow.dst;
         self.tasks.spawn(async move {
             let _permit = permit;
-            if let Some(answer) = udp_answer(&config, query.as_slice()).await {
+            if let Some(answer) = udp_answer(&config, query.as_slice(), initiator).await {
                 let _ = reply.write_back(&answer, &dst).await;
             }
         });

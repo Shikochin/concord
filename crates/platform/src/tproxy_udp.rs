@@ -88,7 +88,7 @@ mod linux {
                     Ipv6Addr::from(sin6.sin6_addr.s6_addr),
                     u16::from_be(sin6.sin6_port),
                     0,
-                    0,
+                    sin6.sin6_scope_id,
                 )))
             }
             _ => None,
@@ -136,7 +136,7 @@ mod linux {
                             Ipv6Addr::from(sin6.sin6_addr.s6_addr),
                             u16::from_be(sin6.sin6_port),
                             0,
-                            0,
+                            sin6.sin6_scope_id,
                         )));
                     }
                     (libc::SOL_IP, libc::IP_TOS) => {

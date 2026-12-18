@@ -99,7 +99,7 @@ impl Table {
             inbound: &inbound,
             src: key.1,
             conn: 0,
-            dst: Address::from(key.0),
+            dst: Address::Socket(key.0),
             dscp,
         };
         let reply: Arc<dyn UdpReply> = Reply::new(self, key.0, key.1);
