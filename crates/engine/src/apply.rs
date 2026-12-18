@@ -656,6 +656,16 @@ async fn build_dns(
             },
         }
     };
+    if shareable.is_none() {
+        let filter = dns.ad_filter.clone();
+        let home = home.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || filter.reload(&home)).await,
+            Ok(Ok(()))
+        ) {
+            tracing::warn!("could not load ad filter");
+        }
+    }
     let cold = match previous {
         Some(previous) => dns.patch_from(previous),
         None => dns.fake_ip_pools().collect(),

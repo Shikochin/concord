@@ -108,6 +108,45 @@ impl Control {
         Ok(Empty {})
     }
 
+    pub(super) async fn ad_filter(
+        &self,
+        params: AdFilterParams,
+    ) -> Result<AdFilterStats, ApiError> {
+        let filter = self
+            .engine
+            .ad_filter()
+            .ok_or_else(|| ApiError::internal("no active profile"))?;
+        if params.reload {
+            let home = self
+                .engine
+                .home()
+                .ok_or_else(|| ApiError::internal("no core home"))?;
+            let active = filter.clone();
+            tokio::task::spawn_blocking(move || active.reload(&home))
+                .await
+                .map_err(|e| ApiError::internal(e.to_string()))?
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+        }
+        let m = filter.snapshot(params.reset, params.details);
+        Ok(AdFilterStats {
+            dns: m.dns,
+            connections: m.connections,
+            rules: m.count,
+            skipped: m.skipped,
+            dns_enabled: m.dns_enabled,
+            connections_enabled: m.connections_enabled,
+            queries: m.queries,
+            micros: m.micros,
+            queries_history: m.queries_history,
+            blocked_history: m.blocked_history,
+            events: m
+                .events
+                .into_iter()
+                .map(|(time, host, action)| AdBlockEvent { time, host, action })
+                .collect(),
+        })
+    }
+
     pub(super) async fn dns_clear_cache(&self, _params: Empty) -> Result<Empty, ApiError> {
         self.engine.clear_dns_cache();
         Ok(Empty {})
