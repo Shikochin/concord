@@ -71,6 +71,12 @@ impl<C: PlatformHost> Core<C> {
         })
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn watch_uplink(&self) {
+        self._runtime
+            .spawn(crate::uplink::watch(self.control.engine().clone()));
+    }
+
     pub fn control(&self) -> &Arc<Control> {
         &self.control
     }

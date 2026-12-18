@@ -17,3 +17,6 @@ pub use abi::{ConcordPlatformHost, concord_set_platform_host, concord_start};
 
 #[cfg(target_os = "android")]
 mod worker;
+
+#[cfg(any(target_os = "android", test))]
+mod uplink;

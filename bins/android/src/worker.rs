@@ -25,6 +25,10 @@ impl Worker {
         }
     }
 
+    pub(crate) fn transparent(&self) -> bool {
+        self.root.load(Ordering::Acquire)
+    }
+
     pub fn protect(&self, fd: RawFd) -> bool {
         self.root.load(Ordering::Acquire)
             || self.protect.load().as_ref().is_some_and(|p| p.call(fd))
@@ -126,6 +130,7 @@ fn serve_daemon(listener: UnixListener, owner: u32) -> i32 {
     // Keep the daemon between UI sessions only while it owns a transparent
     // socket broker. ADOPT sets this for eBPF, CLEAR resets it on explicit stop.
     worker.root.store(false, Ordering::Release);
+    crate::abi::watch_uplink();
     for incoming in listener.incoming() {
         let Ok(mut socket) = incoming else { continue };
         if peer_uid(&socket).ok() != Some(owner) {
