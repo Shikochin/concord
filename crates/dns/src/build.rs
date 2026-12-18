@@ -384,11 +384,13 @@ impl Resolver {
         let ipv6 = config.ipv6 && deps.ipv6;
         let rules = deps.rules.as_ref();
         let enhancer = enhancer(config, ipv6, deps.store_fake_ip, rules, previous)?;
+        let ad_filter = previous.map(|p| p.ad_filter.clone()).unwrap_or_default();
         let hosts = Hosts::from_config(hosts, config.enable && config.use_system_hosts)?;
 
         if !config.enable {
             let main = plain(vec![Arc::clone(&builder.system_client)]);
             return Ok(Arc::new(Resolver {
+                ad_filter,
                 default: Arc::clone(&main),
                 main,
                 proxy: None,
@@ -455,6 +457,7 @@ impl Resolver {
         };
 
         let resolver = Arc::new(Resolver {
+            ad_filter,
             main,
             proxy,
             direct,

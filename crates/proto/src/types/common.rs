@@ -9,6 +9,30 @@ dto! {
     #[derive(Default)]
     pub struct Empty {}
 
+    pub struct AdFilterParams {
+        pub details:bool,
+        pub reload: bool,
+        pub reset: bool,
+    }
+    pub struct AdBlockEvent {
+        pub time:u64,
+        pub host:String,
+        pub action:String,
+    }
+    pub struct AdFilterStats {
+        pub queries:u64,
+        pub micros:u64,
+        pub queries_history:Vec<u64>,
+        pub blocked_history:Vec<u64>,
+        pub events:Vec<AdBlockEvent>,
+        pub dns: u64,
+        pub connections: u64,
+        pub rules: u64,
+        pub skipped: u64,
+        pub dns_enabled: bool,
+        pub connections_enabled: bool,
+    }
+
     /// A file inside the core's home directory.
     pub struct ProfileRef {
         pub path: String,

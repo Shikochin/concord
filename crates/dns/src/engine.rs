@@ -69,6 +69,7 @@ impl ResolverDeps {
 }
 
 pub struct Resolver {
+    pub ad_filter: Arc<crate::AdFilter>,
     pub(crate) main: Arc<Group>,
     pub(crate) proxy: Option<Arc<Group>>,
     pub(crate) direct: Option<Arc<Group>>,

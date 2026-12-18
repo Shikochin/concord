@@ -573,6 +573,17 @@
       }
     },
     {
+      "name": "adblock.stats",
+      "kind": "unary",
+      "exec": "serial",
+      "params": {
+        "$ref": "#/$defs/AdFilterParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AdFilterStats"
+      }
+    },
+    {
       "name": "dns.clearCache",
       "kind": "unary",
       "exec": "serial",
@@ -4578,6 +4589,122 @@
           "default": false
         }
       }
+    },
+    "AdFilterParams": {
+      "type": "object",
+      "properties": {
+        "details": {
+          "type": "boolean"
+        },
+        "reload": {
+          "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "details",
+        "reload",
+        "reset"
+      ]
+    },
+    "AdFilterStats": {
+      "type": "object",
+      "properties": {
+        "queries": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "micros": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "queriesHistory": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "blockedHistory": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdBlockEvent"
+          }
+        },
+        "dns": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "connections": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rules": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "dnsEnabled": {
+          "type": "boolean"
+        },
+        "connectionsEnabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "queries",
+        "micros",
+        "queriesHistory",
+        "blockedHistory",
+        "events",
+        "dns",
+        "connections",
+        "rules",
+        "skipped",
+        "dnsEnabled",
+        "connectionsEnabled"
+      ]
+    },
+    "AdBlockEvent": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "host": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "host",
+        "action"
+      ]
     },
     "DnsQueryParams": {
       "type": "object",

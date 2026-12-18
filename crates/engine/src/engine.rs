@@ -746,6 +746,10 @@ impl Engine {
         }
     }
 
+    pub fn ad_filter(&self) -> Option<Arc<concord_dns::AdFilter>> {
+        self.runtime().map(|r| r.dns.ad_filter.clone())
+    }
+
     pub fn clear_dns_cache(&self) {
         if let Some(runtime) = self.runtime() {
             runtime.dns.clear_cache();

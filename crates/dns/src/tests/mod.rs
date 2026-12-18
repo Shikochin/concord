@@ -1492,3 +1492,56 @@ async fn dns_memory_counts_distinct_caches_and_pools_once() {
     assert_eq!(cleared.cache_entries, Some(0));
     assert_eq!(cleared.fake_ip_v4.unwrap().0, 0);
 }
+
+#[tokio::test]
+async fn adblock_listener_rejects_before_cache_and_honors_exceptions() {
+    let server = serve_udp(answer_with(Ipv4Addr::new(10, 5, 0, 1)), Duration::ZERO).await;
+    let (resolver, _) = build(&config(&[server.udp_url()]));
+    let dir = tempfile::tempdir().unwrap();
+    let home = concord_platform::HomeDir::new(dir.path());
+    let query = query_bytes("ad.test", RecordType::A);
+    let warm = resolver.handle_query(&query, Initiator::App).await.unwrap();
+    assert_eq!(parse(&warm).metadata.response_code, ResponseCode::NoError);
+    std::fs::write(
+        dir.path().join("adblock.txt"),
+        "both\n||ad.test^\n@@||ok.ad.test^",
+    )
+    .unwrap();
+    resolver.ad_filter.reload(&home).unwrap();
+    for kind in [RecordType::A, RecordType::AAAA, RecordType::HTTPS] {
+        let msg = query_bytes("ad.test", kind);
+        let reply = resolver
+            .handle_query_udp(&msg, Initiator::App)
+            .await
+            .unwrap();
+        assert_eq!(parse(&reply).metadata.response_code, ResponseCode::NXDomain);
+    }
+    let allowed = query_bytes("ok.ad.test", RecordType::A);
+    let reply = resolver
+        .handle_query(&allowed, Initiator::App)
+        .await
+        .unwrap();
+    assert_eq!(parse(&reply).metadata.response_code, ResponseCode::NoError);
+    assert_eq!(resolver.ad_filter.snapshot(false, false).dns, 3);
+    std::fs::write(dir.path().join("adblock.txt"), "zero-dns\n||ad.test^").unwrap();
+    resolver.ad_filter.reload(&home).unwrap();
+    for kind in [RecordType::A, RecordType::AAAA, RecordType::HTTPS] {
+        let msg = query_bytes("ad.test", kind);
+        let reply = parse(&resolver.handle_query(&msg, Initiator::App).await.unwrap());
+        assert_eq!(reply.metadata.response_code, ResponseCode::NoError);
+        assert_eq!(reply.answers.len(), usize::from(kind != RecordType::HTTPS));
+        assert!(
+            crate::msg::answer_ips(&reply)
+                .iter()
+                .all(|ip| ip.is_unspecified())
+        );
+    }
+    assert!(!resolver.ad_filter.blocks("ad.test", false));
+    let stats = resolver.ad_filter.snapshot(false, true);
+    assert_eq!((stats.queries, stats.dns, stats.events.len()), (8, 6, 6));
+    assert_eq!(stats.queries_history.iter().sum::<u64>(), 8);
+    std::fs::write(dir.path().join("adblock.txt"), "off:zero-both\n||ad.test^").unwrap();
+    resolver.ad_filter.reload(&home).unwrap();
+    assert!(!resolver.ad_filter.blocks("ad.test", true));
+    assert!(!resolver.ad_filter.blocks("ad.test", false));
+}

@@ -178,6 +178,7 @@ macro_rules! with_methods {
             { kind: unary, fun: connection_close, name: "connection.close", exec: Concurrent, params: $crate::types::ConnectionCloseParams, result: $crate::types::Empty, event: (), policy: None, cap: None }
             { kind: unary, fun: network_reset, name: "network.reset", exec: Concurrent, params: $crate::types::Empty, result: $crate::types::Empty, event: (), policy: None, cap: None }
             { kind: unary, fun: network_update, name: "network.update", exec: Serial, params: $crate::types::NetworkUpdateParams, result: $crate::types::Empty, event: (), policy: None, cap: None }
+            { kind: unary, fun: ad_filter, name: "adblock.stats", exec: Serial, params: $crate::types::AdFilterParams, result: $crate::types::AdFilterStats, event: (), policy: None, cap: None }
             { kind: unary, fun: dns_clear_cache, name: "dns.clearCache", exec: Serial, params: $crate::types::Empty, result: $crate::types::Empty, event: (), policy: None, cap: None }
             { kind: unary, fun: dns_flush_fake_ip, name: "dns.flushFakeIp", exec: Serial, params: $crate::types::Empty, result: $crate::types::Empty, event: (), policy: None, cap: None }
             { kind: unary, fun: dns_query, name: "dns.query", exec: Concurrent, params: $crate::types::DnsQueryParams, result: $crate::types::DnsQueryResult, event: (), policy: None, cap: None }

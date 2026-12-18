@@ -1,5 +1,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+mod adblock;
+pub use adblock::AdFilter;
 mod build;
 mod client;
 mod dialer;

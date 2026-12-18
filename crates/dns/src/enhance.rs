@@ -388,7 +388,42 @@ impl Resolver {
     }
 
     pub(crate) async fn answer(&self, req: &Message, initiator: Initiator) -> Message {
-        match self.serve(req, Origin::Listener(initiator)).await {
+        let start = std::time::Instant::now();
+        if self.ad_filter.filters_dns()
+            && let Ok(asked) = Asked::of(req)
+        {
+            let query = asked.query();
+            if let Some(zero) =
+                self.ad_filter
+                    .decision(&msg::query_domain(query), true, Some(start))
+            {
+                let mut reply = if zero {
+                    msg::empty_answer(req)
+                } else {
+                    msg::error_reply(req, ResponseCode::NXDomain)
+                };
+                if zero {
+                    match query.query_type {
+                        RecordType::A => reply.answers.push(msg::a_record(
+                            &query.name,
+                            0,
+                            std::net::Ipv4Addr::UNSPECIFIED,
+                        )),
+                        RecordType::AAAA => reply.answers.push(msg::aaaa_record(
+                            &query.name,
+                            0,
+                            std::net::Ipv6Addr::UNSPECIFIED,
+                        )),
+                        _ => {}
+                    }
+                }
+                msg::echo_edns(req, &mut reply);
+                return reply;
+            }
+        }
+        let result = self.serve(req, Origin::Listener(initiator)).await;
+        self.ad_filter.answered(start.elapsed());
+        match result {
             Ok(mut resp) => {
                 msg::echo_edns(req, &mut resp);
                 resp

@@ -279,6 +279,13 @@ async fn decide(
 ) -> io::Result<Decision> {
     let host_key = flow.host.clone();
     let host_key = host_key.as_deref();
+    if flow.special_proxy.is_none()
+        && flow
+            .rule_host()
+            .is_some_and(|host| runtime.dns.ad_filter.blocks(host, false))
+    {
+        return resolve_named(runtime, flow, host_key, touch, "REJECT");
+    }
     if let Some(name) = flow.special_proxy.clone() {
         return resolve_named(runtime, flow, host_key, touch, &name);
     }
