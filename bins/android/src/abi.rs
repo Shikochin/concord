@@ -100,6 +100,13 @@ impl Context {
 
 static CORE: OnceLock<Option<Core<CHost>>> = OnceLock::new();
 
+#[cfg(target_os = "android")]
+pub(crate) fn watch_uplink() {
+    if let Some(Some(core)) = CORE.get() {
+        core.watch_uplink();
+    }
+}
+
 /// Starts the core, once per process; later calls only report whether it runs. `on_thread_start`,
 /// when set, runs with `context` on every runtime thread before that thread does any work, which is
 /// where a JVM host attaches it. Returns 0 when the core runs, -1 when it could not start.

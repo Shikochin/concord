@@ -69,6 +69,11 @@ impl<C: PlatformHost> AndroidPlatform<C> {
 
 #[async_trait]
 impl<C: PlatformHost> Platform for AndroidPlatform<C> {
+    #[cfg(target_os = "android")]
+    fn network_changed(&self) {
+        crate::uplink::network_updated();
+    }
+
     fn protect(&self, socket: RawSocket) -> bool {
         #[cfg(target_os = "android")]
         if let Some(worker) = crate::worker::WORKER.get() {
