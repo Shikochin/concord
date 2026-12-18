@@ -1545,3 +1545,28 @@ async fn adblock_listener_rejects_before_cache_and_honors_exceptions() {
     assert!(!resolver.ad_filter.blocks("ad.test", true));
     assert!(!resolver.ad_filter.blocks("ad.test", false));
 }
+
+#[tokio::test]
+async fn adblock_direct_dns_filters_without_leaking_fake_ips() {
+    let ip = Ipv4Addr::new(10, 5, 0, 1);
+    let server = serve_udp(answer_with(ip), Duration::ZERO).await;
+    let (resolver, _) = build(&fake_ip_config(server.udp_url()));
+    let dir = tempfile::tempdir().unwrap();
+    let home = concord_platform::HomeDir::new(dir.path());
+    std::fs::write(dir.path().join("adblock.txt"), "zero-both\n||ad.test^").unwrap();
+    resolver.ad_filter.reload(&home).unwrap();
+    for (name, source, expected) in [
+        ("example.org", Initiator::App, None),
+        ("example.org", Initiator::Direct, Some(ip)),
+        ("ad.test", Initiator::Direct, Some(Ipv4Addr::UNSPECIFIED)),
+        ("ad.test", Initiator::App, Some(Ipv4Addr::UNSPECIFIED)),
+    ] {
+        let query = query_bytes(name, RecordType::A);
+        let answer = resolver.handle_query_udp(&query, source).await.unwrap();
+        let addr = first_a(&parse(&answer)).unwrap();
+        match expected {
+            Some(real) => assert_eq!(addr, IpAddr::V4(real)),
+            None => assert!(resolver.is_fake_ip(addr)),
+        }
+    }
+}

@@ -149,7 +149,7 @@ async fn serve_udp_with_quota(
         let socket: Weak<UdpSocket> = Arc::downgrade(&socket);
         tasks.spawn(async move {
             let _permit = permit;
-            let answer = udp_answer(&config, &query).await;
+            let answer = udp_answer(&config, &query, Initiator::App).await;
             if let (Some(answer), Some(socket)) = (answer, socket.upgrade()) {
                 let _ = socket.send_to(&answer, peer).await;
             }
@@ -157,11 +157,11 @@ async fn serve_udp_with_quota(
     }
 }
 
-async fn udp_answer(config: &Runtime, query: &[u8]) -> Option<Vec<u8>> {
+async fn udp_answer(config: &Runtime, query: &[u8], initiator: Initiator) -> Option<Vec<u8>> {
     match admit(query) {
         Admission::Ignore => None,
         Admission::Reply(reply) => Some(reply),
-        Admission::Accept => config.dns.handle_query_udp(query, Initiator::App).await,
+        Admission::Accept => config.dns.handle_query_udp(query, initiator).await,
     }
 }
 
@@ -229,7 +229,18 @@ where
     .map_err(|_| io::ErrorKind::TimedOut)?
 }
 
-pub(crate) async fn serve_stream<S>(mut stream: S, config: &ArcSwap<Runtime>) -> io::Result<()>
+pub(crate) async fn serve_stream<S>(stream: S, config: &ArcSwap<Runtime>) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    serve_stream_for(stream, config, Initiator::App).await
+}
+
+async fn serve_stream_for<S>(
+    mut stream: S,
+    config: &ArcSwap<Runtime>,
+    initiator: Initiator,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -249,7 +260,7 @@ where
             Admission::Reply(reply) => reply,
             Admission::Accept => {
                 let config = config.load_full();
-                let answered = config.dns.handle_query(&query, Initiator::App).await;
+                let answered = config.dns.handle_query(&query, initiator).await;
                 answered.ok_or(io::ErrorKind::InvalidData)?
             }
         };
