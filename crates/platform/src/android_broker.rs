@@ -19,10 +19,7 @@ impl Broker {
     }
 
     pub fn prepare(&self, socket: &Socket, bind: Option<SocketAddr>) -> io::Result<()> {
-        let mut channel = self
-            .0
-            .lock()
-            .map_err(|_| io::Error::other("broker poisoned"))?;
+        let mut channel = concord_common::sync::lock(&self.0);
         let mut request = [0u8; 22];
         if let Some(addr) = bind {
             request[..2].copy_from_slice(&addr.port().to_be_bytes());

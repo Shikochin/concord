@@ -35,12 +35,12 @@ impl Worker {
     }
 
     pub fn package(&self, uid: u32) -> Option<String> {
-        let packages = self.packages.read().ok()?;
+        let packages = concord_common::sync::read(&self.packages);
         packages.get(&uid).cloned()
     }
 
     fn replace_packages(&self, next: HashMap<u32, String>) {
-        let mut packages = self.packages.write().unwrap_or_else(|e| e.into_inner());
+        let mut packages = concord_common::sync::write(&self.packages);
         *packages = next;
     }
 }
@@ -59,7 +59,7 @@ fn run(mut socket: UnixStream) -> io::Result<()> {
     socket.write_all(b"R")?;
     let body = remote::read_frame(&socket, 4 * 1024 * 1024)?;
     let packages = parse_packages(&body);
-    let worker = WORKER.get_or_init(|| Worker::root());
+    let worker = WORKER.get_or_init(Worker::root);
     worker.replace_packages(packages);
     worker.root.store(false, Ordering::Release);
     let worker = WORKER.get().ok_or(io::ErrorKind::NotConnected)?;
