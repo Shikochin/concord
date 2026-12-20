@@ -5,7 +5,7 @@ use arc_swap::ArcSwapOption;
 use async_trait::async_trait;
 use concord_common::{FlowKey, Network, ProcessInfo, RawSocket};
 use concord_platform::owner::procnet;
-use concord_platform::{FdPressure, InterfaceInfo, Platform};
+use concord_platform::{FdPressure, InterfaceInfo, Platform, Protection};
 
 const PROCFS_FROM_SDK: i32 = 29;
 const IPPROTO_TCP: i32 = 6;
@@ -74,15 +74,19 @@ impl<C: PlatformHost> Platform for AndroidPlatform<C> {
         crate::uplink::network_updated();
     }
 
-    fn protect(&self, socket: RawSocket) -> bool {
-        #[cfg(target_os = "android")]
-        if let Some(worker) = crate::worker::WORKER.get() {
-            return i32::try_from(socket.0).is_ok_and(|fd| worker.protect(fd));
+    fn protect(&self, socket: RawSocket) -> Protection {
+        let protected = i32::try_from(socket.0).is_ok_and(|fd| {
+            #[cfg(target_os = "android")]
+            if let Some(worker) = crate::worker::WORKER.get() {
+                return worker.protect(fd);
+            }
+            self.host.load_full().is_some_and(|host| host.protect(fd))
+        });
+        if protected {
+            Protection::Protected
+        } else {
+            Protection::Deferred
         }
-        let Some(host) = self.host.load_full() else {
-            return false;
-        };
-        i32::try_from(socket.0).is_ok_and(|fd| host.protect(fd))
     }
 
     async fn find_owner(&self, flow: &FlowKey) -> Option<ProcessInfo> {
@@ -215,16 +219,16 @@ mod tests {
     #[test]
     fn protect_reaches_the_host_only_while_it_is_set_and_reports_its_answer() {
         let (platform, recorder) = platform(Recorder::default(), 34);
-        assert!(platform.protect(RawSocket(7)));
+        assert_eq!(platform.protect(RawSocket(7)), Protection::Protected);
         recorder
             .refuse
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        assert!(!platform.protect(RawSocket(9)));
+        assert_eq!(platform.protect(RawSocket(9)), Protection::Deferred);
         recorder
             .refuse
             .store(false, std::sync::atomic::Ordering::Relaxed);
         platform.set_host(None);
-        assert!(!platform.protect(RawSocket(8)));
+        assert_eq!(platform.protect(RawSocket(8)), Protection::Deferred);
         assert_eq!(*lock(&recorder.protected), vec![7]);
         assert!(!platform.has_host());
     }
